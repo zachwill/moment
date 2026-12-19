@@ -233,6 +233,8 @@ class MutableDate(object):
             return self._date - other.date
 
     def __rsub__(self, other):
+        if isinstance(other, datetime):
+            return other - self._date
         return self.__sub__(other)
 
     def __lt__(self, other):
