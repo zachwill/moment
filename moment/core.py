@@ -1,12 +1,13 @@
 from calendar import timegm
 from datetime import datetime, timedelta
-from time import timezone
+import sys
+from time import mktime
 
 import pytz
-import times
 
 from .date import MutableDate
 from .parse import parse_date_and_formula, parse_js_date
+from .utils import STRING_TYPES
 
 
 class Moment(MutableDate):
@@ -69,18 +70,23 @@ class Moment(MutableDate):
                 self._date = self._date.replace(tzinfo=pytz.timezone(zone))
         return self
 
-    def timezone(self, zone):
-        """
-        Change the time zone and affect the current moment's time. Note, a
-        locality must already be set.
-        """
+    def _aware_date(self):
+        """Interpret a naive datetime as local wall time."""
         date = self._date
-        try:
-            date = times.to_local(times.to_universal(date), zone)
-        except:
-            date = times.to_local(date, zone)
-        finally:
-            self._date = date
+        if date.utcoffset() is not None:
+            return date
+        if sys.version_info >= (3, 6):
+            return date.astimezone()
+        # Older Python versions require an aware input to astimezone().
+        stamp = mktime(date.timetuple())
+        offset = datetime.fromtimestamp(stamp) - datetime.utcfromtimestamp(stamp)
+        return pytz.FixedOffset(int(offset.total_seconds() / 60)).localize(date)
+
+    def timezone(self, zone):
+        """Convert this moment to another time zone, preserving the instant."""
+        if isinstance(zone, STRING_TYPES):
+            zone = pytz.timezone(zone)
+        self._date = self._aware_date().astimezone(zone)
         return self
 
     def _check_for_suffix(self, formula):
@@ -132,5 +138,6 @@ class Moment(MutableDate):
 
     def __str__(self):
         formatted = self._date.strftime("%Y-%m-%dT%H:%M:%S")
-        tz = str.format("{0:+06.2f}", -float(timezone) / 3600)
+        offset = self._aware_date().utcoffset()
+        tz = str.format("{0:+06.2f}", offset.total_seconds() / 3600)
         return formatted + tz
